@@ -136,3 +136,12 @@ test("jurisdiction display names", () => {
   assert.equal(displayName("Hennepin County Transit Sales"), "Hennepin County Transit");
   assert.equal(displayName("Metro Area Sales Tax For Housing"), "Metro Area Sales Tax For Housing");
 });
+
+test("split ZIP offers labelled city choices, each with its own rate", () => {
+  const r = look("55992");
+  assert.deepEqual(r.options.map((o) => [o.label, o.percent]), [
+    ["Testville · County 901", "6.5"],
+    ["No city sales tax · County 901", "5.75"],
+  ]);
+  assert.equal(r.options[0].parts.find((p) => p.category === "City").name, "Testville");
+});

@@ -136,8 +136,34 @@ function messageCard(title, text, link) {
 const calculatorLink = { href: MN_CALCULATOR_URL, label: "Open the official MN calculator" };
 const uspsLink = { href: USPS_LOOKUP_URL, label: "Find the ZIP+4 (USPS)" };
 
+function renderChooser(zip5, options) {
+  const opts = options.map((o, i) =>
+    `<option value="${i}">${esc(o.label)} \u2014 ${esc(o.percent)}%</option>`).join("");
+  return `<div class="msg">
+      <h2>Choose the city</h2>
+      <p>ZIP ${esc(zip5)} has ${options.length} different tax rates. Pick where the job is:</p>
+      <select id="areaSelect" class="area-select" aria-label="City or area for ZIP ${esc(zip5)}">
+        <option value="">Choose city\u2026</option>${opts}
+      </select>
+      <p class="help">Go by city limits, not the mailing address. A rural address with a town's name is often outside city limits.
+      Not sure? <a href="${USPS_LOOKUP_URL}" target="_blank" rel="noopener">Find the ZIP+4</a> or
+      <a href="${MN_CALCULATOR_URL}" target="_blank" rel="noopener">use the official calculator</a>.</p>
+    </div>
+    <div id="areaResult" class="area-result"></div>`;
+}
+
+function chooseArea(index) {
+  const box = document.getElementById("areaResult");
+  const a = state.areaOptions;
+  if (!box || !a) return;
+  const o = a.options[Number(index)];
+  box.innerHTML = o ? renderOk({ ...o, source: "area" }, a.zip5, a.ds) : "";
+}
+
 function renderOk(r, zipText, ds) {
-  const source = r.source === "zip9" ? `ZIP+4 ${zipText}` : `ZIP ${zipText.slice(0, 5)} (single rate for the whole ZIP)`;
+  const source = r.source === "zip9" ? `ZIP+4 ${zipText}`
+    : r.source === "area" ? `ZIP ${zipText.slice(0, 5)} \u00b7 ${r.label}`
+    : `ZIP ${zipText.slice(0, 5)} (single rate for the whole ZIP)`;
   const rows = r.parts.map((p) => `
     <li><span class="what"><span class="cat">${esc(p.category)}</span>
       <span class="name">${esc(p.name)}</span><span class="code">${esc(p.code)}</span></span>
@@ -192,9 +218,8 @@ async function update() {
     case "ok":
       return showResult(renderOk(r, zipText, ds));
     case "needZip4":
-      return showResult(messageCard("More than one tax rate in this ZIP",
-        `ZIP ${esc(input.zip5)} is split between ${r.optionCount} different rate areas. Enter the full 9-digit ZIP+4 for the service location.`,
-        uspsLink) + `<p class="help" style="margin-top:12px">Still unsure? <a href="${MN_CALCULATOR_URL}" target="_blank" rel="noopener">Use the official address calculator</a>.</p>`);
+      state.areaOptions = { zip5: input.zip5, options: r.options, ds };
+      return showResult(renderChooser(input.zip5, r.options));
     case "useCalculator":
       return showResult(messageCard("Can't be resolved by ZIP code",
         `ZIP+4 ${esc(zipText)} can't be matched to a single rate area reliably. Look up the exact street address with the Minnesota Department of Revenue calculator.`,
@@ -247,6 +272,9 @@ el.clear.addEventListener("click", clearSearch);
 el.result.addEventListener("click", (e) => {
   if (e.target.id === "copyBtn") copyRate(e.target);
   if (e.target.id === "newSearch") clearSearch();
+});
+el.result.addEventListener("change", (e) => {
+  if (e.target.id === "areaSelect") chooseArea(e.target.value);
 });
 el.txDate.addEventListener("change", () => setDate(el.txDate.value));
 el.dateToday.addEventListener("click", () => setDate(null));

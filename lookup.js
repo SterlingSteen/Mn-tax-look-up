@@ -139,7 +139,48 @@ export function breakdown(ds, comboId, dateInt) {
   }
   parts.sort((a, b) => CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category] || a.name.localeCompare(b.name));
   const signature = parts.map((p) => `${p.key}=${p.units}`).sort().join("|");
-  return { total, percent: unitsToPercent(total), parts, signature, missingState };
+  return { total, percent: unitsToPercent(total), parts, signature, missingState, keys: [...keys] };
+}
+
+const NO_CITY = "No city sales tax";
+
+/** Human label for one rate area: "Monticello · Wright County". */
+export function areaLabel(ds, b) {
+  const cities = b.parts.filter((p) => p.key.startsWith("P:")).map((p) => p.name);
+  const countyKey = b.keys.find((k) => k.startsWith("C:"));
+  const county = countyKey ? displayName(ds.names[countyKey] || "").replace(/\s+Transit$/i, "") : "";
+  // Regional local taxes (e.g. "St. Cloud Area") name the area when no city tax applies.
+  const regional = b.parts.filter((p) => p.key.startsWith("X:") && p.category === "Other"
+    && !/metro|housing|sewer|sanitary|county|^special district/i.test(p.name)).map((p) => p.name);
+  const place = cities.length ? cities.join(" / ") : regional.length ? regional.join(" / ") : NO_CITY;
+  if (county) return `${place} · ${county}`;
+  return place === NO_CITY && b.parts.length <= 1 ? "No local sales tax" : place;
+}
+
+/** Labelled, sorted choices for a ZIP with several rate areas. Labels are unique. */
+export function areaOptions(ds, list) {
+  const opts = list.map((b) => ({ ...b, label: areaLabel(ds, b) }));
+  const groups = new Map();
+  for (const o of opts) groups.set(o.label, [...(groups.get(o.label) || []), o]);
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const common = group.map((o) => new Set(o.parts.map((p) => p.key)))
+      .reduce((a, b) => new Set([...a].filter((k) => b.has(k))));
+    group.forEach((o, i) => {
+      const extra = o.parts.filter((p) => !common.has(p.key) && !p.key.startsWith("P:")).map((p) => p.name);
+      o.label += extra.length ? ` (with ${extra.join(", ")})` : "";
+    });
+    const seen = new Map();
+    for (const o of group) {
+      const n = (seen.get(o.label) || 0) + 1;
+      seen.set(o.label, n);
+      if (n > 1) o.label += ` (area ${n})`;
+    }
+  }
+  return opts.sort((a, b) => {
+    const an = /^No (city|local) sales tax/.test(a.label), bn = /^No (city|local) sales tax/.test(b.label);
+    return an - bn || a.label.localeCompare(b.label) || a.total - b.total;
+  });
 }
 
 function uniqueBreakdowns(ds, comboIds, dateInt) {
@@ -175,7 +216,13 @@ export function lookup(ds, shard, zip5, plus4, iso) {
 
   if (plus4 == null) {
     if (zip5Options.length === 1) return finish(zip5Options, "zip5");
-    return { status: "needZip4", optionCount: zip5Options.length, rates: zip5Options.map((o) => o.percent) };
+    if (zip5Options.some((o) => o.missingState)) return { status: "error", message: "State rate missing for this location in the official data." };
+    // The drop-down lists real rate areas from ZIP+4 records. The 5-digit
+    // "lowest rate" record is a fallback, not an area, so it is listed only
+    // when the ZIP+4 records alone don't give a choice.
+    const areas = uniqueBreakdowns(ds, r.map((e) => e[2]), d);
+    const choices = areas.length >= 2 ? areas : zip5Options;
+    return { status: "needZip4", optionCount: choices.length, options: areaOptions(ds, choices) };
   }
 
   const p = Number(plus4);
