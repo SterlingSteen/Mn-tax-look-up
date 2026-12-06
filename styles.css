@@ -107,3 +107,21 @@ a { color: var(--brand-2); }
 }
 .area-result:not(:empty) { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
 .msg .help { margin: 6px 0 0; }
+
+.mode { display: flex; background: var(--line); border-radius: 12px; padding: 4px; margin-bottom: 10px; }
+.mode button {
+  flex: 1; border: 0; background: transparent; color: var(--muted); font-size: 0.95rem; font-weight: 600;
+  padding: 9px 8px; border-radius: 9px; cursor: pointer;
+}
+.mode button[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+#zip.town { font-size: 1.5rem; letter-spacing: 0; font-weight: 600; }
+.suggestions { list-style: none; margin: 0; padding: 0; }
+.suggestions li + li { border-top: 1px solid var(--line); }
+.suggestions button {
+  width: 100%; text-align: left; background: none; border: 0; color: var(--text);
+  padding: 12px 4px; font-size: 1.05rem; cursor: pointer; display: flex; flex-direction: column;
+}
+.suggestions .sub { color: var(--muted); font-size: 0.82rem; }
+.zip-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.zip-list li { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.zip-list button { background: none; border: 0; color: var(--brand-2); font-size: 1rem; padding: 0; cursor: pointer; text-decoration: underline; }

@@ -25,6 +25,8 @@ All rates and boundaries come from the **Minnesota Department of Revenue's offic
 
 ### Lookup rules
 
+- **By city or town:** switch to "City or town" and start typing. Pick the city if the job is inside city limits, or the township if it's rural. If the rate is the same everywhere in that town, the app shows it. If it differs by ZIP, the app lists each ZIP so you can narrow it down.
+
 - **5-digit ZIP:** the app gathers every record in that ZIP that is in effect on the transaction date. If all of them produce the same rate *and* the same jurisdiction breakdown, it shows the result right away. If not, it asks for the full ZIP+4 and links to the [USPS ZIP code lookup](https://tools.usps.com/zip-code-lookup.htm?byaddress). It never averages rates or picks the most common one.
 - **ZIP+4:** the app uses the matching ZIP+4 record. If that ZIP+4 is split by address-level boundaries or has no record (in a ZIP that has more than one rate), the app sends you to the [official address-based calculator](https://www.revenue.state.mn.us/sales-tax-rate-calculator).
 - **Dates:** every record keeps its official begin and end dates. Rates published early are never used before their effective date. The transaction date defaults to today in Central time. You can pick an earlier date under "Transaction date".

@@ -166,3 +166,30 @@ test("every city and township in a split ZIP gets its own rate or a ZIP+4 prompt
   // A taxing city that the state's data doesn't place in this ZIP is left out.
   assert.equal(townChoices(ds, opts.slice(1), [["Testville (city)", 901, 99001, "County 901"]]).length, 0);
 });
+
+test("town search and town rates", async () => {
+  const { buildTownIndex, searchTowns, townRate, normalizeTown } = await import("../lookup.js");
+  assert.equal(normalizeTown("Saint Cloud"), normalizeTown("St. Cloud (city)"));
+  const index = buildTownIndex({
+    "55991": [["Testville (city)", 901, 99001, "County 901"]],
+    "55992": [["Testville (city)", 901, 99001, "County 901"], ["Lakeside Township", 901, 12345, "County 901"]],
+    "55993": [["Lakeside Township", 901, 12345, "County 901"]],
+  });
+  assert.deepEqual(searchTowns(index, "test").map((t) => t.name), ["Testville (city)"]);
+  assert.deepEqual(searchTowns(index, "lake").map((t) => t.name), ["Lakeside Township"]);
+  assert.deepEqual(searchTowns(index, "t"), []);
+  const shards = { "559": shard };
+  const testville = index.find((t) => t.cousub === 99001);
+  const r = townRate(ds, shards, testville, "2026-12-06");
+  assert.equal(r.status, "ok");
+  assert.equal(r.option.percent, "6.5");
+  assert.deepEqual(r.zips, ["55991", "55992"]);
+  const lake = townRate(ds, shards, index.find((t) => t.cousub === 12345), "2026-12-06");
+  assert.equal(lake.status, "ok");
+  assert.equal(lake.option.percent, "5.75");
+  // A town whose ZIPs disagree is reported per ZIP, never merged.
+  const odd = { name: "Lakeside Township", county: 901, cousub: 12345, countyName: "County 901", zips: ["55991", "55992", "55996"] };
+  const v = townRate(ds, shards, odd, "2026-12-06");
+  assert.equal(v.status, "varies");
+  assert.deepEqual(v.perZip.map((p) => [p.zip, p.option?.percent ?? null]), [["55992", "5.75"], ["55996", "5.5"]]);
+});

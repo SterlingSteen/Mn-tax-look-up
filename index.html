@@ -21,8 +21,13 @@
 
     <div id="banners" class="banners" aria-live="polite"></div>
 
+    <div class="mode" role="tablist" aria-label="Search by">
+      <button id="modeZip" type="button" role="tab" aria-selected="true">ZIP code</button>
+      <button id="modeTown" type="button" role="tab" aria-selected="false">City or town</button>
+    </div>
+
     <div class="search">
-      <label for="zip" class="visually-hidden">ZIP code</label>
+      <label for="zip" id="zipLabel" class="visually-hidden">ZIP code</label>
       <input id="zip" type="text" inputmode="numeric" pattern="[0-9\-]*" autocomplete="postal-code"
              maxlength="10" placeholder="ZIP code" enterkeyhint="search" autofocus
              aria-describedby="zipHelp">

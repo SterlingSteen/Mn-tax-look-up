@@ -4,7 +4,7 @@
 //    marked with the "x-sw-cache: 1" header so the app can say it's offline.
 //  - data/datasets/<id>/...: never change once published, so cache first.
 
-const APP_CACHE = "mn-tax-app-v1";
+const APP_CACHE = "mn-tax-app-v2";
 const DATA_CACHE = "mn-tax-data";
 const SHELL = [
   "./", "index.html", "styles.css", "app.js", "lookup.js", "manifest.webmanifest",

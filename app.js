@@ -1,17 +1,21 @@
 import {
+  buildTownIndex, searchTowns, townRate,
   parseZipInput, formatZip, isMinnesotaZip, todayCentral, chooseDataset, lookup,
   dataWarnings, USPS_LOOKUP_URL, MN_CALCULATOR_URL,
 } from "./lookup.js";
 
 const DATA = "data/";
 const $ = (id) => document.getElementById(id);
-const el = { zip: $("zip"), clear: $("clear"), result: $("result"), banners: $("banners"),
+const el = { modeZip: $("modeZip"), modeTown: $("modeTown"), zipLabel: $("zipLabel"), help: $("zipHelp"), zip: $("zip"), clear: $("clear"), result: $("result"), banners: $("banners"),
   footer: $("footer"), txDate: $("txDate"), dateLabel: $("dateLabel"), dateBox: $("dateBox"),
   dateToday: $("dateToday") };
 
 const state = {
   manifest: null, status: null, statusFromCache: false,
   towns: null,           // Promise<{zips: {...}}> Census cities/townships per ZIP
+  townIndex: null,
+  mode: "zip",           // "zip" or "town"
+  suggestions: [],
   datasets: new Map(),   // id -> Promise<{combos, rates, names}>
   shards: new Map(),     // `${id}/${zip3}` -> Promise<object>
   date: null,            // ISO date, null = today
@@ -192,6 +196,7 @@ function chooseArea(value) {
 function renderOk(r, zipText, ds) {
   const source = r.source === "zip9" ? `ZIP+4 ${zipText}`
     : r.source === "area" ? `ZIP ${zipText.slice(0, 5)} \u00b7 ${r.label}`
+    : r.source === "town" ? `${r.label} \u00b7 ${zipSummary(r.townZips)}`
     : `ZIP ${zipText.slice(0, 5)} (single rate for the whole ZIP)`;
   const rows = r.parts.map((p) => `
     <li><span class="what"><span class="cat">${esc(p.category)}</span>
@@ -209,6 +214,7 @@ function renderOk(r, zipText, ds) {
 }
 
 async function update() {
+  if (state.mode === "town") return updateTown();
   const seq = ++state.seq;
   const input = parseZipInput(el.zip.value);
   el.clear.hidden = el.zip.value.length === 0;
@@ -265,6 +271,106 @@ async function update() {
   }
 }
 
+// ---------------------------------------------------------- town mode ----
+
+const zipSummary = (zips) => (zips.length <= 4
+  ? `ZIP ${zips.join(", ")}`
+  : `ZIP ${zips.slice(0, 3).join(", ")} + ${zips.length - 3} more`);
+
+function setMode(mode, { focus = true } = {}) {
+  state.mode = mode;
+  try { localStorage.setItem("searchMode", mode); } catch { /* storage unavailable */ }
+  const town = mode === "town";
+  el.modeZip.setAttribute("aria-selected", String(!town));
+  el.modeTown.setAttribute("aria-selected", String(town));
+  el.zip.value = "";
+  el.zip.classList.toggle("town", town);
+  el.zip.setAttribute("inputmode", town ? "text" : "numeric");
+  el.zip.setAttribute("maxlength", town ? "40" : "10");
+  el.zip.setAttribute("autocomplete", town ? "off" : "postal-code");
+  el.zip.setAttribute("autocapitalize", town ? "words" : "off");
+  if (town) el.zip.removeAttribute("pattern"); else el.zip.setAttribute("pattern", "[0-9\\-]*");
+  el.zip.placeholder = town ? "City or township" : "ZIP code";
+  el.zipLabel.textContent = town ? "City or township" : "ZIP code";
+  el.help.textContent = town
+    ? "Inside city limits? Pick the city. Rural? Pick the township."
+    : "5-digit ZIP, or ZIP+4 for an exact match";
+  showResult("");
+  el.clear.hidden = true;
+  if (focus) el.zip.focus();
+}
+
+async function getTownIndex() {
+  if (!state.townIndex) {
+    const towns = await loadTowns();
+    if (!towns) return null;
+    state.townIndex = buildTownIndex(towns.zips);
+  }
+  return state.townIndex;
+}
+
+async function updateTown() {
+  const seq = ++state.seq;
+  const q = el.zip.value;
+  el.clear.hidden = q.length === 0;
+  if (/^[\d\s-]{5,}$/.test(q.trim())) {   // typed a ZIP in town mode: switch over
+    const v = q.trim();
+    setMode("zip", { focus: true });
+    el.zip.value = v;
+    return update();
+  }
+  if (q.trim().length < 2) return showResult("");
+  if (!(state.manifest?.datasets || []).length) {
+    return showResult(messageCard("No tax data available", "Official data hasn't been loaded yet, so no rate can be shown.", calculatorLink));
+  }
+  const index = await getTownIndex();
+  if (seq !== state.seq) return;
+  if (!index) return showResult(messageCard("Town list unavailable", "The city and township list hasn't loaded. Search by ZIP code instead."));
+  const hits = searchTowns(index, q);
+  state.suggestions = hits;
+  if (!hits.length) {
+    return showResult(messageCard("No matching city or township", `Check the spelling, or search by ZIP code.`, calculatorLink));
+  }
+  showResult(`<ul class="suggestions">${hits.map((t, i) => `
+    <li><button type="button" data-town="${i}">${esc(t.name)}
+      <span class="sub">${esc(t.countyName)} \u00b7 ${esc(zipSummary(t.zips))}</span></button></li>`).join("")}</ul>`);
+}
+
+async function chooseTown(i) {
+  const t = state.suggestions[i];
+  if (!t) return;
+  const seq = ++state.seq;
+  el.zip.value = t.label;
+  el.zip.blur();
+  const iso = txIso();
+  const ds = chooseDataset(state.manifest.datasets, iso);
+  let r;
+  try {
+    const prefixes = [...new Set(t.zips.map((z) => z.slice(0, 3)))];
+    const [data, ...shardList] = await Promise.all([loadDataset(ds.id), ...prefixes.map((p) => loadShard(ds.id, p))]);
+    if (seq !== state.seq) return;
+    const shards = Object.fromEntries(prefixes.map((p, k) => [p, shardList[k]]));
+    r = townRate(data, shards, t, iso);
+  } catch {
+    return showResult(messageCard("Couldn't load tax data",
+      navigator.onLine ? "Please try again." : "You're offline and this area hasn't been saved on this device yet.", calculatorLink));
+  }
+  renderFooter(ds);
+  if (r.status === "ok") {
+    return showResult(renderOk({ ...r.option, source: "town", label: t.label, townZips: r.zips }, r.zips[0], ds));
+  }
+  if (r.status === "none") {
+    return showResult(messageCard(`No rate found for ${t.label}`,
+      "The official data doesn't cover this town on that date. Search by ZIP code or use the official calculator.", calculatorLink));
+  }
+  const rows = r.perZip.map((p) => `<li><button type="button" data-zip="${esc(p.zip)}">ZIP ${esc(p.zip)}</button>
+      <span>${p.option ? esc(p.option.percent) + "%" : "check ZIP+4"}</span></li>`).join("");
+  showResult(`<div class="msg"><h2>${esc(t.label)}: rate depends on location</h2>
+      <p>This ${/ \(city\)$/.test(t.name) ? "city" : "township"} has more than one tax rate. Here's what applies in each ZIP code. Tap a ZIP to look it up.</p>
+      <ul class="zip-list">${rows}</ul>
+      <p class="help" style="margin-top:10px">For an exact rate, enter the full ZIP+4 or <a href="${MN_CALCULATOR_URL}" target="_blank" rel="noopener">use the official calculator</a>.</p></div>`);
+}
+
 async function copyRate(btn) {
   const text = btn.dataset.rate;
   try {
@@ -298,10 +404,16 @@ function setDate(iso) {
 // --------------------------------------------------------------- start ----
 
 el.zip.addEventListener("input", update);
+el.modeZip.addEventListener("click", () => setMode("zip"));
+el.modeTown.addEventListener("click", () => { setMode("town"); getTownIndex(); });
 el.clear.addEventListener("click", clearSearch);
 el.result.addEventListener("click", (e) => {
   if (e.target.id === "copyBtn") copyRate(e.target);
   if (e.target.id === "newSearch") clearSearch();
+  const townBtn = e.target.closest("[data-town]");
+  if (townBtn) chooseTown(Number(townBtn.dataset.town));
+  const zipBtn = e.target.closest("[data-zip]");
+  if (zipBtn) { setMode("zip", { focus: false }); el.zip.value = zipBtn.dataset.zip; update(); }
 });
 el.result.addEventListener("change", (e) => {
   if (e.target.id === "areaSelect") chooseArea(e.target.value);
@@ -313,6 +425,7 @@ window.addEventListener("offline", renderBanners);
 
 async function start() {
   el.txDate.value = todayCentral();
+  try { if (localStorage.getItem("searchMode") === "town") setMode("town", { focus: false }); } catch { /* ignore */ }
   try {
     const [m, s] = await Promise.all([
       getJSON(DATA + "manifest.json", { fresh: true }).catch(() => ({ json: { datasets: [] }, fromCache: false })),

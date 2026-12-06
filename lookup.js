@@ -305,3 +305,89 @@ export function dataWarnings({ manifest, status, todayIso, online, statusFromCac
   }
   return out;
 }
+
+// ------------------------------------------------------------ town search --
+
+/** "Saint Cloud" / "st cloud" / "St. Cloud" all normalize the same way. */
+export function normalizeTown(s) {
+  return String(s).toLowerCase()
+    .replace(/\(city\)/g, " ")
+    .replace(/\bsaint\b/g, "st").replace(/\bst\./g, "st")
+    .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Turn towns.json {zip: [[name, county, cousub, countyName], ...]} into a searchable list. */
+export function buildTownIndex(zips) {
+  const byId = new Map();
+  for (const [zip, list] of Object.entries(zips || {})) {
+    for (const [name, county, cousub, countyName] of list) {
+      const id = `${county}:${cousub}`;
+      if (!byId.has(id)) byId.set(id, { id, name, county, cousub, countyName, zips: [], norm: normalizeTown(name) });
+      byId.get(id).zips.push(zip);
+    }
+  }
+  const all = [...byId.values()];
+  all.forEach((t) => t.zips.sort());
+  // Same town name in two counties -> show the county to tell them apart.
+  const counts = new Map();
+  all.forEach((t) => counts.set(t.name, (counts.get(t.name) || 0) + 1));
+  all.forEach((t) => { t.label = counts.get(t.name) > 1 ? `${t.name}, ${t.countyName}` : t.name; });
+  return all;
+}
+
+export function searchTowns(index, query, limit = 8) {
+  const q = normalizeTown(query);
+  if (q.length < 2) return [];
+  const scored = [];
+  for (const t of index) {
+    let score = -1;
+    if (t.norm === q) score = 0;
+    else if (t.norm.startsWith(q)) score = 1;
+    else if (t.norm.split(" ").some((w) => w.startsWith(q))) score = 2;
+    if (score >= 0) scored.push([score, / \(city\)$/.test(t.name) ? 0 : 1, t.name, t]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]));
+  return scored.slice(0, limit).map((s) => s[3]);
+}
+
+function townPlaceKey(ds, name, cousub) {
+  if (ds.rates[`P:${cousub}`]) return `P:${cousub}`;
+  if (!/ \(city\)$/.test(name)) return null;
+  const want = name.replace(/ \(city\)$/, "").toLowerCase();
+  for (const [k, v] of Object.entries(ds.names)) {
+    if (k.startsWith("P:") && ds.rates[k] && displayName(v).toLowerCase() === want) return k;
+  }
+  return null;
+}
+
+/**
+ * Rate for a whole city or township, checked in every ZIP it overlaps.
+ *  shards: {zip3: shard} for all of the town's ZIPs
+ * Returns status "ok" (one rate everywhere), "varies" (depends on ZIP or
+ * address; perZip lists what is known) or "none" (no data).
+ */
+export function townRate(ds, shards, town, iso) {
+  const tuple = [town.name, town.county, town.cousub, town.countyName];
+  const placeKey = townPlaceKey(ds, town.name, town.cousub);
+  const perZip = [];
+  for (const zip of town.zips) {
+    const r = lookup(ds, shards[zip.slice(0, 3)], zip, null, iso, [tuple]);
+    if (r.status === "ok") {
+      // Skip Census slivers the state's data contradicts: a taxing city whose tax
+      // isn't in this ZIP, or a non-taxing town in a ZIP that is all city-taxed.
+      if (placeKey && !r.keys.includes(placeKey)) continue;
+      if (!placeKey && r.parts.some((p) => p.key.startsWith("P:"))) continue;
+      perZip.push({ zip, option: r });
+    } else if (r.status === "needZip4") {
+      const t = r.towns && r.towns[0];
+      if (!t) continue;
+      perZip.push({ zip, option: t.option });
+    }
+  }
+  if (perZip.length === 0) return { status: "none" };
+  const sigs = new Set(perZip.map((p) => (p.option ? p.option.signature : "?")));
+  if (sigs.size === 1 && !sigs.has("?") && !perZip[0].option.missingState) {
+    return { status: "ok", option: perZip[0].option, zips: perZip.map((p) => p.zip) };
+  }
+  return { status: "varies", perZip };
+}
