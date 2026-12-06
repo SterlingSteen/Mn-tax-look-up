@@ -199,3 +199,31 @@ class Merge(unittest.TestCase):
         self.assertEqual(mntax.merge_ranges(e), [
             [0, 199, 1, 20200101, 29991231, 0], [200, 299, 2, 20200101, 29991231, 0],
             [300, 399, 1, 20200101, 29991231, 0]])
+
+
+class Towns(unittest.TestCase):
+    HEADER = ("OID_ZCTA5_20|GEOID_ZCTA5_20|NAMELSAD_ZCTA5_20|AREALAND_ZCTA5_20|AREAWATER_ZCTA5_20|MTFCC_ZCTA5_20|"
+              "CLASSFP_ZCTA5_20|FUNCSTAT_ZCTA5_20|OID_COUSUB_20|GEOID_COUSUB_20|NAMELSAD_COUSUB_20|AREALAND_COUSUB_20|"
+              "AREAWATER_COUSUB_20|MTFCC_COUSUB_20|CLASSFP_COUSUB_20|FUNCSTAT_COUSUB_20|AREALAND_PART|AREAWATER_PART")
+
+    def row(self, zcta, geoid, name, zarea, tarea, part):
+        return f"1|{zcta}|ZCTA5 {zcta}|{zarea}|0|G6350|B5|S|2|{geoid}|{name}|{tarea}|0|G4040|25|A|{part}|0"
+
+    def test_parse(self):
+        import towns
+        rows = [self.HEADER,
+                self.row("55990", "2790199001", "Testville city", 1000, 100, 100),
+                self.row("55990", "2790112345", "Lakeside township", 1000, 5000, 880),
+                self.row("55990", "2790177777", "Sliver township", 1000, 90000, 5),       # dropped
+                self.row("54001", "5500100001", "Elsewhere town", 1000, 100, 100)]       # not MN
+        # pad to pass the minimum-size check
+        rows += [self.row(f"{55000 + i:05d}", f"27901{i:05d}", f"Town{i} township", 10, 10, 10) for i in range(1, 400)]
+        out = towns.parse_census("\n".join(rows))
+        self.assertEqual(out["55990"], [["Testville (city)", 901, 99001, "County 901"],
+                                        ["Lakeside Township", 901, 12345, "County 901"]])
+        self.assertNotIn("54001", out)
+
+    def test_rejects_changed_columns(self):
+        import towns
+        with self.assertRaises(mntax.DataError):
+            towns.parse_census("A|B|C\n1|2|3")

@@ -145,3 +145,24 @@ test("split ZIP offers labelled city choices, each with its own rate", () => {
   ]);
   assert.equal(r.options[0].parts.find((p) => p.category === "City").name, "Testville");
 });
+
+test("every city and township in a split ZIP gets its own rate or a ZIP+4 prompt", async () => {
+  const { townChoices } = await import("../lookup.js");
+  const towns = [
+    ["Testville (city)", 901, 99001, "County 901"],
+    ["Quiet Lake (city)", 901, 55555, "County 901"],
+    ["Lakeside Township", 901, 12345, "County 901"],
+  ];
+  const p = parseZipInput("55992");
+  const r = lookup(ds, shard, p.zip5, null, "2026-12-06", towns);
+  assert.deepEqual(r.towns.map((t) => [t.label, t.option?.percent ?? null]), [
+    ["Testville (city)", "6.5"], ["Quiet Lake (city)", "5.75"], ["Lakeside Township", "5.75"],
+  ]);
+  // Two different no-city rates in the same county: town name isn't enough.
+  const opts = r.options.map((o) => ({ ...o }));
+  const fake = { ...opts[1], signature: "different", percent: "9" };
+  const amb = townChoices(ds, [...opts, fake], [["Lakeside Township", 901, 12345, "County 901"]]);
+  assert.equal(amb[0].option, null);
+  // A taxing city that the state's data doesn't place in this ZIP is left out.
+  assert.equal(townChoices(ds, opts.slice(1), [["Testville (city)", 901, 99001, "County 901"]]).length, 0);
+});

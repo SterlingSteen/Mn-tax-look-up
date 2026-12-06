@@ -11,6 +11,7 @@ const el = { zip: $("zip"), clear: $("clear"), result: $("result"), banners: $("
 
 const state = {
   manifest: null, status: null, statusFromCache: false,
+  towns: null,           // Promise<{zips: {...}}> Census cities/townships per ZIP
   datasets: new Map(),   // id -> Promise<{combos, rates, names}>
   shards: new Map(),     // `${id}/${zip3}` -> Promise<object>
   date: null,            // ISO date, null = today
@@ -47,10 +48,18 @@ function loadShard(id, zip3) {
   return state.shards.get(k);
 }
 
+/** Census list of cities and townships per ZIP (optional). */
+function loadTowns() {
+  if (!state.towns) {
+    state.towns = getJSON(`${DATA}towns.json`).then((r) => r.json).catch(() => { state.towns = null; return null; });
+  }
+  return state.towns;
+}
+
 /** After startup, save the whole current dataset on the device for offline use. */
 function warmOfflineCache(ds) {
   if (!("caches" in window) || !ds.shards) return;
-  const urls = ["combos", "rates", "names"].map((n) => `${DATA}datasets/${ds.id}/${n}.json`)
+  const urls = [`${DATA}towns.json`].concat(["combos", "rates", "names"].map((n) => `${DATA}datasets/${ds.id}/${n}.json`))
     .concat(ds.shards.map((s) => `${DATA}datasets/${ds.id}/zips/${s}.json`));
   const run = async () => {
     for (const u of urls) {
@@ -136,28 +145,48 @@ function messageCard(title, text, link) {
 const calculatorLink = { href: MN_CALCULATOR_URL, label: "Open the official MN calculator" };
 const uspsLink = { href: USPS_LOOKUP_URL, label: "Find the ZIP+4 (USPS)" };
 
-function renderChooser(zip5, options) {
-  const opts = options.map((o, i) =>
-    `<option value="${i}">${esc(o.label)} \u2014 ${esc(o.percent)}%</option>`).join("");
+function renderChooser(zip5, options, towns) {
+  const rate = (o) => (o ? `${o.percent}%` : "check ZIP+4");
+  const townOpts = towns.map((t, i) =>
+    `<option value="t${i}">${esc(t.label)} \u2014 ${esc(rate(t.option))}</option>`).join("");
+  const areaOpts = options.map((o, i) =>
+    `<option value="a${i}">${esc(o.label)} \u2014 ${esc(o.percent)}%</option>`).join("");
+  const list = towns.length
+    ? `<optgroup label="Cities and townships">${townOpts}</optgroup><optgroup label="By tax area">${areaOpts}</optgroup>`
+    : areaOpts;
   return `<div class="msg">
-      <h2>Choose the city</h2>
+      <h2>Choose the city or township</h2>
       <p>ZIP ${esc(zip5)} has ${options.length} different tax rates. Pick where the job is:</p>
-      <select id="areaSelect" class="area-select" aria-label="City or area for ZIP ${esc(zip5)}">
-        <option value="">Choose city\u2026</option>${opts}
+      <select id="areaSelect" class="area-select" aria-label="City or township for ZIP ${esc(zip5)}">
+        <option value="">Choose city or township\u2026</option>${list}
       </select>
-      <p class="help">Go by city limits, not the mailing address. A rural address with a town's name is often outside city limits.
+      <p class="help">Go by city limits, not the mailing address. A rural address with a town's name is often in a township.
       Not sure? <a href="${USPS_LOOKUP_URL}" target="_blank" rel="noopener">Find the ZIP+4</a> or
       <a href="${MN_CALCULATOR_URL}" target="_blank" rel="noopener">use the official calculator</a>.</p>
     </div>
     <div id="areaResult" class="area-result"></div>`;
 }
 
-function chooseArea(index) {
+function chooseArea(value) {
   const box = document.getElementById("areaResult");
   const a = state.areaOptions;
   if (!box || !a) return;
-  const o = a.options[Number(index)];
-  box.innerHTML = o ? renderOk({ ...o, source: "area" }, a.zip5, a.ds) : "";
+  if (!value) { box.innerHTML = ""; return; }
+  const i = Number(value.slice(1));
+  if (value[0] === "t") {
+    const t = a.towns[i];
+    if (!t) { box.innerHTML = ""; return; }
+    if (!t.option) {
+      box.innerHTML = messageCard(`${t.name}: more than one rate`,
+        `Part of ${esc(t.name)} in ZIP ${esc(a.zip5)} falls in different tax areas, so the town name isn't enough. Enter the full ZIP+4 or check the street address.`,
+        calculatorLink);
+      return;
+    }
+    box.innerHTML = renderOk({ ...t.option, source: "area", label: t.label }, a.zip5, a.ds);
+  } else {
+    const o = a.options[i];
+    box.innerHTML = o ? renderOk({ ...o, source: "area" }, a.zip5, a.ds) : "";
+  }
 }
 
 function renderOk(r, zipText, ds) {
@@ -202,9 +231,10 @@ async function update() {
   const ds = chooseDataset(datasets, iso);
   let r;
   try {
-    const [data, shard] = await Promise.all([loadDataset(ds.id), loadShard(ds.id, input.zip5.slice(0, 3))]);
+    const [data, shard, towns] = await Promise.all([
+      loadDataset(ds.id), loadShard(ds.id, input.zip5.slice(0, 3)), loadTowns()]);
     if (seq !== state.seq) return;
-    r = lookup(data, shard, input.zip5, input.plus4, iso);
+    r = lookup(data, shard, input.zip5, input.plus4, iso, towns?.zips?.[input.zip5] || null);
   } catch (e) {
     if (seq !== state.seq) return;
     return showResult(messageCard("Couldn't load tax data",
@@ -218,8 +248,8 @@ async function update() {
     case "ok":
       return showResult(renderOk(r, zipText, ds));
     case "needZip4":
-      state.areaOptions = { zip5: input.zip5, options: r.options, ds };
-      return showResult(renderChooser(input.zip5, r.options));
+      state.areaOptions = { zip5: input.zip5, options: r.options, towns: r.towns || [], ds };
+      return showResult(renderChooser(input.zip5, r.options, r.towns || []));
     case "useCalculator":
       return showResult(messageCard("Can't be resolved by ZIP code",
         `ZIP+4 ${esc(zipText)} can't be matched to a single rate area reliably. Look up the exact street address with the Minnesota Department of Revenue calculator.`,

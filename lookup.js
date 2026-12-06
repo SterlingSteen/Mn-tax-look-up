@@ -157,6 +157,46 @@ export function areaLabel(ds, b) {
   return place === NO_CITY && b.parts.length <= 1 ? "No local sales tax" : place;
 }
 
+/**
+ * Match every city and township in a ZIP (Census list) to one of the ZIP's
+ * official rate areas. A town is matched only when exactly one rate area fits:
+ *  - a city with its own sales tax -> the area(s) that include that city's tax
+ *  - any other city or township    -> the areas with no city tax in its county
+ * If no single rate fits (for example a regional tax covers only part of the
+ * county), the town is returned with option = null so the app can ask for
+ * the ZIP+4 instead of guessing. Taxing cities that the state's data doesn't
+ * place in this ZIP are left out (Census and ZIP boundaries differ slightly).
+ */
+export function townChoices(ds, options, towns) {
+  if (!towns || !towns.length) return [];
+  const multiCounty = new Set(towns.map((t) => t[1])).size > 1;
+  const nameToPlace = new Map();
+  for (const [k, v] of Object.entries(ds.names)) {
+    if (k.startsWith("P:") && ds.rates[k]) nameToPlace.set(displayName(v).toLowerCase(), k);
+  }
+  const out = [];
+  for (const [name, county, cousub, countyName] of towns) {
+    const countyKey = `C:${county}`;
+    const wantCounty = ds.rates[countyKey] ? countyKey : null;
+    const isCity = / \(city\)$/.test(name);
+    let placeKey = ds.rates[`P:${cousub}`] ? `P:${cousub}` : null;
+    if (!placeKey && isCity) placeKey = nameToPlace.get(name.replace(/ \(city\)$/, "").toLowerCase()) || null;
+    const countyOf = (o) => o.keys.find((k) => k.startsWith("C:")) || null;
+    const taxedCity = (o) => o.parts.some((p) => p.key.startsWith("P:"));
+    let fits;
+    if (placeKey) {
+      fits = options.filter((o) => o.keys.includes(placeKey) && (countyOf(o) === wantCounty || !countyOf(o)));
+      if (fits.length === 0) continue; // state data doesn't put this city in this ZIP
+    } else {
+      fits = options.filter((o) => !taxedCity(o) && countyOf(o) === wantCounty);
+    }
+    const sigs = new Set(fits.map((o) => o.signature));
+    const label = multiCounty ? `${name}, ${countyName}` : name;
+    out.push({ label, name, county: countyName, option: sigs.size === 1 ? fits[0] : null });
+  }
+  return out;
+}
+
 /** Labelled, sorted choices for a ZIP with several rate areas. Labels are unique. */
 export function areaOptions(ds, list) {
   const opts = list.map((b) => ({ ...b, label: areaLabel(ds, b) }));
@@ -202,9 +242,10 @@ function finish(list, source) {
  * Look up a ZIP (and optional +4) in one dataset.
  *  ds:    { combos, rates, names }
  *  shard: contents of zips/<first 3 digits>.json
+ *  townsForZip: optional Census list [[name, county, cousub, countyName], ...]
  * Statuses: ok | needZip4 | useCalculator | notFound | noDataForDate | error
  */
-export function lookup(ds, shard, zip5, plus4, iso) {
+export function lookup(ds, shard, zip5, plus4, iso, townsForZip = null) {
   const d = isoToInt(iso);
   const entry = shard ? shard[zip5] : null;
   if (!entry) return { status: "notFound" };
@@ -222,7 +263,8 @@ export function lookup(ds, shard, zip5, plus4, iso) {
     // when the ZIP+4 records alone don't give a choice.
     const areas = uniqueBreakdowns(ds, r.map((e) => e[2]), d);
     const choices = areas.length >= 2 ? areas : zip5Options;
-    return { status: "needZip4", optionCount: choices.length, options: areaOptions(ds, choices) };
+    const options = areaOptions(ds, choices);
+    return { status: "needZip4", optionCount: choices.length, options, towns: townChoices(ds, options, townsForZip) };
   }
 
   const p = Number(plus4);

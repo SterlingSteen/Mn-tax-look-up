@@ -18,6 +18,7 @@ All rates and boundaries come from the **Minnesota Department of Revenue's offic
 |---|---|
 | `MNR<year>Q<n><date>.zip` (rate file) | Every Minnesota taxing jurisdiction with its general rate and begin/end dates |
 | `MNB<year>Q<n><date>.zip` (boundary file) | Which jurisdictions apply to each 5-digit ZIP, ZIP+4 range and (where provided) address, with begin/end dates |
+| U.S. Census 2020 ZIP-to-county-subdivision file | Used only for the **names of every city and township** in each ZIP, so a split ZIP can offer a full "choose the city or township" list. Each town is matched to one of the state's rate areas; if no single rate fits, the app asks for the ZIP+4 instead of guessing. |
 | `tax-type-codes-*.xlsx` (Tax Type Codes) | Used only for jurisdiction **names** in the breakdown. If it can't be read, the app falls back to county/city names and codes. |
 
 **Why these files rather than the "Sales Tax Rate Spreadsheet"?** The spreadsheet is designed for people to search one ZIP+4 by hand, and its layout isn't published. The rate and boundary files follow a published record layout (Streamlined Sales Tax Technology Guide, Chapter 5), carry an effective date on every record, and include jurisdiction codes for tax reporting, which makes them safer to process automatically. To check what the spreadsheet contains, run `python scripts/inspect_spreadsheet.py`.

@@ -186,6 +186,8 @@ def main(argv=None) -> int:
     ap.add_argument("--keep", type=int, default=8, help="Datasets (quarters) to retain")
     ap.add_argument("--min-zips", type=int, default=300, help="Minimum ZIP codes for validation")
     ap.add_argument("--today", help="Override today's date (YYYY-MM-DD), for testing")
+    ap.add_argument("--towns-file", help="Local Census ZCTA-to-county-subdivision file")
+    ap.add_argument("--refresh-towns", action="store_true", help="Rebuild data/towns.json even if present")
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if the update fails")
     args = ap.parse_args(argv)
 
@@ -263,6 +265,19 @@ def main(argv=None) -> int:
         log("UPDATE FAILED - keeping last validated dataset")
         traceback.print_exc()
         print(f"::error::MN tax data update failed: {e}")
+
+    # City/township names per ZIP (Census, rarely changes). Optional: a failure
+    # here never affects tax rates.
+    towns_path = data_dir / "towns.json"
+    try:
+        if args.towns_file or args.refresh_towns or (not towns_path.exists() and not args.boundary):
+            import towns
+            raw = Path(args.towns_file).read_bytes() if args.towns_file else http_get(towns.CENSUS_URL)
+            write_json(towns_path, towns.build_towns(raw))
+            log(f"Wrote {towns_path}")
+    except Exception as e:  # noqa: BLE001
+        status["warnings"].append(f"Could not build city/township list: {e}")
+        log(f"warning: city/township list not updated: {e}")
 
     status["datasets"] = [d["id"] for d in manifest["datasets"]]
     write_json(data_dir / "status.json", status)
