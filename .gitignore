@@ -1,0 +1,5 @@
+data/datasets/*.tmp/
+__pycache__/
+*.pyc
+_site/
+.DS_Store

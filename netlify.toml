@@ -1,0 +1,27 @@
+# Netlify settings. Netlify publishes the app every time the repository
+# changes, which the weekly GitHub job does once a week.
+[build]
+  command = "mkdir -p _site && cp index.html app.js lookup.js styles.css sw.js manifest.webmanifest _site/ && cp -r icons data _site/"
+  publish = "_site"
+
+# Always check for a fresh copy of these, so updates reach phones quickly.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/data/manifest.json"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/data/status.json"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# Published datasets never change once written.
+[[headers]]
+  for = "/data/datasets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MN Sales Tax Lookup</title>
+  <meta name="description" content="Minnesota general sales tax rate by ZIP code, from official Minnesota Department of Revenue data.">
+  <meta name="theme-color" content="#0f3d5e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MN Tax">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <h1>MN Sales Tax Lookup</h1>
+
+    <div id="banners" class="banners" aria-live="polite"></div>
+
+    <div class="search">
+      <label for="zip" class="visually-hidden">ZIP code</label>
+      <input id="zip" type="text" inputmode="numeric" pattern="[0-9\-]*" autocomplete="postal-code"
+             maxlength="10" placeholder="ZIP code" enterkeyhint="search" autofocus
+             aria-describedby="zipHelp">
+      <button id="clear" class="clear" type="button" aria-label="Clear and start a new search" hidden>Clear</button>
+    </div>
+    <p id="zipHelp" class="help">5-digit ZIP, or ZIP+4 for an exact match</p>
+
+    <section id="result" class="result" aria-live="polite" hidden></section>
+
+    <details id="dateBox" class="date-box">
+      <summary>Transaction date: <span id="dateLabel">Today</span></summary>
+      <div class="date-row">
+        <input id="txDate" type="date" aria-label="Transaction date">
+        <button id="dateToday" type="button" class="link-btn">Use today</button>
+      </div>
+      <p class="help">Look up the rate that applied on an earlier date.</p>
+    </details>
+
+    <p class="disclaimer">
+      General state and local sales and use tax rates only. Special taxes are not included
+      (for example lodging, food and beverage, entertainment, liquor, rental vehicle and
+      other industry-specific taxes). Source: Minnesota Department of Revenue official
+      rate and boundary files.
+    </p>
+  </main>
+
+  <footer id="footer" class="footer">Loading tax data…</footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

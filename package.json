@@ -1,0 +1,10 @@
+{
+  "name": "mn-sales-tax-lookup",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "python3 -m unittest discover -s tests && node --test tests/lookup.test.mjs",
+    "update-data": "python3 scripts/update_data.py",
+    "serve": "python3 -m http.server 8000"
+  }
+}

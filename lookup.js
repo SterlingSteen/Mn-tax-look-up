@@ -1,0 +1,212 @@
+// Pure lookup logic for MN Sales Tax Lookup. No DOM access, so it is shared by
+// the app (app.js) and the automated tests (tests/lookup.test.mjs).
+//
+// Rates are handled as exact integers in units of 1e-7 (0.06875 -> 687500)
+// so combined rates never suffer floating-point rounding.
+
+export const USPS_LOOKUP_URL = "https://tools.usps.com/zip-code-lookup.htm?byaddress";
+export const MN_CALCULATOR_URL = "https://www.revenue.state.mn.us/sales-tax-rate-calculator";
+export const STALE_AFTER_HOURS = 24 * 9; // weekly check + 2 days grace
+
+const SCALE_DIGITS = 7;
+
+export function rateToUnits(rate) {
+  const m = /^(\d+)(?:\.(\d{1,7}))?$/.exec(String(rate).trim());
+  if (!m) throw new Error(`Invalid rate: ${rate}`);
+  return Number(m[1]) * 10 ** SCALE_DIGITS + Number((m[2] || "").padEnd(SCALE_DIGITS, "0"));
+}
+
+/** 687500 -> "6.875" (a percentage, ready to paste into Jobber). */
+export function unitsToPercent(units) {
+  const s = String(units).padStart(6, "0");
+  const intPart = s.slice(0, -5);
+  const frac = s.slice(-5).replace(/0+$/, "");
+  return frac ? `${Number(intPart)}.${frac}` : String(Number(intPart));
+}
+
+/** Parse what the user typed. Accepts 55401, 554011234, 55401-1234, "55401 1234". */
+export function parseZipInput(raw) {
+  const text = String(raw ?? "");
+  const invalidChars = /[^\d\s-]/.test(text);
+  const digits = text.replace(/\D/g, "");
+  const tooLong = digits.length > 9;
+  const d = digits.slice(0, 9);
+  let stage = "partial";
+  if (d.length === 0) stage = "empty";
+  else if (d.length === 5) stage = "zip5";
+  else if (d.length === 9) stage = "zip9";
+  return {
+    digits: d,
+    zip5: d.length >= 5 ? d.slice(0, 5) : null,
+    plus4: d.length === 9 ? d.slice(5) : null,
+    stage,
+    invalid: invalidChars || tooLong,
+  };
+}
+
+export function formatZip(digits) {
+  return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+}
+
+export function isMinnesotaZip(zip5) {
+  if (!/^\d{5}$/.test(zip5 || "")) return false;
+  const p = Number(zip5.slice(0, 3));
+  return p >= 550 && p <= 567;
+}
+
+export function isoToInt(iso) {
+  return Number(String(iso).replaceAll("-", ""));
+}
+
+/** Today's date in Minnesota (America/Chicago), as YYYY-MM-DD. */
+export function todayCentral(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t).value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+export function quarterStart(iso) {
+  const [y, m] = iso.split("-").map(Number);
+  const qm = Math.floor((m - 1) / 3) * 3 + 1;
+  return `${y}-${String(qm).padStart(2, "0")}-01`;
+}
+
+/**
+ * Pick the dataset to use for a transaction date: the newest file whose quarter
+ * has started on that date. Records inside every file also carry their own
+ * begin/end dates, so a file published early never applies a rate before its
+ * official effective date. If the date is older than every retained file, the
+ * oldest file is used (official files include recent historical records).
+ */
+export function chooseDataset(datasets, iso) {
+  if (!datasets || datasets.length === 0) return null;
+  const sorted = [...datasets].sort((a, b) =>
+    a.effective === b.effective ? a.posted.localeCompare(b.posted) : a.effective.localeCompare(b.effective));
+  const started = sorted.filter((d) => d.effective <= iso);
+  return started.length ? started[started.length - 1] : sorted[0];
+}
+
+export function rateUnitsOn(rates, key, dateInt) {
+  const entries = rates[key];
+  if (!entries) return null;
+  for (const [rate, begin, end] of entries) {
+    if (begin <= dateInt && dateInt <= end) return rateToUnits(rate);
+  }
+  return null;
+}
+
+export function categorize(key, name) {
+  const transit = /transit|transportation/i.test(name || "");
+  if (key.startsWith("S:")) return "State";
+  if (key.startsWith("P:")) return transit ? "Transit" : "City";
+  if (key.startsWith("C:")) return transit ? "Transit" : "County";
+  return transit ? "Transit" : "Other";
+}
+
+const CATEGORY_ORDER = { State: 0, County: 1, City: 2, Transit: 3, Other: 4 };
+
+export function codeLabel(key) {
+  const parts = key.split(":");
+  const code = parts[parts.length - 1];
+  if (key.startsWith("S:")) return `State FIPS ${code.padStart(2, "0")}`;
+  if (key.startsWith("C:")) return `County FIPS ${code.padStart(3, "0")}`;
+  if (key.startsWith("P:")) return `Place FIPS ${code.padStart(5, "0")}`;
+  return `District ${code} (type ${parts[1]})`;
+}
+
+/** Breakdown for one jurisdiction combination on a date. */
+export function breakdown(ds, comboId, dateInt) {
+  const keys = ds.combos[comboId];
+  if (!keys) throw new Error(`Unknown jurisdiction combination ${comboId}`);
+  const parts = [];
+  let total = 0;
+  let missingState = true;
+  for (const key of keys) {
+    const units = rateUnitsOn(ds.rates, key, dateInt);
+    if (key.startsWith("S:") && units !== null) missingState = false;
+    if (!units) continue; // no tax (or 0%) for this jurisdiction on this date
+    const name = ds.names[key] || key;
+    parts.push({ key, name, category: categorize(key, name), units, percent: unitsToPercent(units), code: codeLabel(key) });
+    total += units;
+  }
+  parts.sort((a, b) => CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category] || a.name.localeCompare(b.name));
+  const signature = parts.map((p) => `${p.key}=${p.units}`).sort().join("|");
+  return { total, percent: unitsToPercent(total), parts, signature, missingState };
+}
+
+function uniqueBreakdowns(ds, comboIds, dateInt) {
+  const bySig = new Map();
+  for (const id of new Set(comboIds)) {
+    const b = breakdown(ds, id, dateInt);
+    if (!bySig.has(b.signature)) bySig.set(b.signature, b);
+  }
+  return [...bySig.values()];
+}
+
+function finish(list, source) {
+  const b = list[0];
+  if (b.missingState) return { status: "error", message: "State rate missing for this location in the official data." };
+  return { status: "ok", source, ...b };
+}
+
+/**
+ * Look up a ZIP (and optional +4) in one dataset.
+ *  ds:    { combos, rates, names }
+ *  shard: contents of zips/<first 3 digits>.json
+ * Statuses: ok | needZip4 | useCalculator | notFound | noDataForDate | error
+ */
+export function lookup(ds, shard, zip5, plus4, iso) {
+  const d = isoToInt(iso);
+  const entry = shard ? shard[zip5] : null;
+  if (!entry) return { status: "notFound" };
+  const z = (entry.z || []).filter((e) => e[1] <= d && d <= e[2]);
+  const r = (entry.r || []).filter((e) => e[3] <= d && d <= e[4]);
+  const allCombos = [...z.map((e) => e[0]), ...r.map((e) => e[2])];
+  if (allCombos.length === 0) return { status: "noDataForDate" };
+  const zip5Options = uniqueBreakdowns(ds, allCombos, d);
+
+  if (plus4 == null) {
+    if (zip5Options.length === 1) return finish(zip5Options, "zip5");
+    return { status: "needZip4", optionCount: zip5Options.length, rates: zip5Options.map((o) => o.percent) };
+  }
+
+  const p = Number(plus4);
+  const hits = r.filter((e) => e[0] <= p && p <= e[1]);
+  if (hits.length > 0) {
+    const options = uniqueBreakdowns(ds, hits.map((e) => e[2]), d);
+    if (options.length === 1) return finish(options, "zip9");
+    return { status: "useCalculator", reason: "split", optionCount: options.length };
+  }
+  // No ZIP+4 record: only safe if the whole 5-digit ZIP has a single rate.
+  if (zip5Options.length === 1) return finish(zip5Options, "zip5");
+  return { status: "useCalculator", reason: "noZip4Record" };
+}
+
+/** Warnings shown above the app. Pure so it can be tested. */
+export function dataWarnings({ manifest, status, todayIso, online, statusFromCache, now = new Date() }) {
+  const out = [];
+  const datasets = manifest?.datasets || [];
+  if (datasets.length === 0) {
+    out.push({ level: "error", text: "No official tax data has been loaded yet. The automatic updater has not completed its first successful run, so no rates can be shown." });
+    return out;
+  }
+  if (!online || statusFromCache) {
+    out.push({ level: "info", text: "You're offline. Showing rates saved on this device." });
+  }
+  if (status && status.ok === false) {
+    out.push({ level: "warn", text: "The latest automatic check for new tax data failed. Showing the last verified data, which may be outdated. Confirm with the official MN calculator if in doubt." });
+  }
+  const checked = status?.lastSuccessAt || status?.checkedAt;
+  if (!checked) {
+    out.push({ level: "warn", text: "Can't verify when the tax data was last checked. Rates may be outdated." });
+  } else if ((now - new Date(checked)) / 36e5 > STALE_AFTER_HOURS) {
+    out.push({ level: "warn", text: `Tax data hasn't been verified since ${new Date(checked).toLocaleDateString("en-US", { timeZone: "America/Chicago" })}. Rates may be outdated.` });
+  }
+  const latest = [...datasets].sort((a, b) => a.effective.localeCompare(b.effective)).at(-1);
+  if (latest.effective < quarterStart(todayIso)) {
+    out.push({ level: "warn", text: "Rate data for the current quarter hasn't been loaded yet. Rates may be outdated. Check the official MN calculator." });
+  }
+  return out;
+}
