@@ -177,8 +177,8 @@ function chooseArea(value) {
     const t = a.towns[i];
     if (!t) { box.innerHTML = ""; return; }
     if (!t.option) {
-      box.innerHTML = messageCard(`${t.name}: more than one rate`,
-        `Part of ${esc(t.name)} in ZIP ${esc(a.zip5)} falls in different tax areas, so the town name isn't enough. Enter the full ZIP+4 or check the street address.`,
+      box.innerHTML = messageCard(`${t.name}: ZIP+4 needed`,
+        `The official data doesn't show which rate applies to ${esc(t.name)} in ZIP ${esc(a.zip5)} from the town name alone (for example, a regional tax that covers only part of the area). Enter the full ZIP+4 or check the street address.`,
         calculatorLink);
       return;
     }
