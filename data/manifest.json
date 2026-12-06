@@ -1,4 +1,51 @@
 {
- "datasets": [],
- "schema": 1
+ "datasets": [
+  {
+   "boundaryFile": "MNB2027Q1NOV20.zip",
+   "effective": "2027-01-01",
+   "id": "2027Q1-NOV20",
+   "posted": "2026-11-20",
+   "processedAt": "2026-12-06T22:35:25+00:00",
+   "quarter": "2027Q1",
+   "rateFile": "MNR2027Q1NOV20.zip",
+   "sha256": {
+    "boundary": "5b1baa3bda898cf0b525b215358bff7afe57e8c54796e7f88c3df24797df7849",
+    "rate": "91ca660b3928af43757b86beac8281b19721a67ab2b997ffa69dc27778867203"
+   },
+   "shards": [
+    "550",
+    "551",
+    "553",
+    "554",
+    "555",
+    "556",
+    "557",
+    "558",
+    "559",
+    "560",
+    "561",
+    "562",
+    "563",
+    "564",
+    "565",
+    "566",
+    "567"
+   ],
+   "stats": {
+    "addressRecords": 0,
+    "boundaryRecords": 37193,
+    "jurisdictionCombos": 185,
+    "nonMinnesotaSkipped": 2,
+    "rateJurisdictions": 140,
+    "zip4Records": 36002,
+    "zipCodes": 1374,
+    "zipRecords": 1191
+   },
+   "warnings": [
+    "1 special district code(s) have no rate record and are treated as 0%: X:63:80007"
+   ]
+  }
+ ],
+ "schema": 1,
+ "updatedAt": "2026-12-06T22:35:20+00:00"
 }

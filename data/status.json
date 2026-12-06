@@ -1,0 +1,20 @@
+{
+ "available": [
+  "MNB2027Q1NOV20"
+ ],
+ "checkedAt": "2026-12-06T22:35:20+00:00",
+ "datasets": [
+  "2027Q1-NOV20"
+ ],
+ "error": null,
+ "lastSuccessAt": "2026-12-06T22:35:20+00:00",
+ "ok": true,
+ "sources": {
+  "mnInfoPage": "https://www.revenue.state.mn.us/local-sales-tax-information",
+  "sstBoundary": "https://streamlinedsalestax.org/ratesandboundry/Boundary/",
+  "sstRates": "https://streamlinedsalestax.org/ratesandboundry/Rates/",
+  "taxTypeCodes": "https://www.revenue.state.mn.us/sites/default/files/2026-11/tax-type-codes-112526.xlsx",
+  "zipSpreadsheet": "https://www.revenue.state.mn.us/sites/default/files/2026-11/mn-zip-code-search-2027q1.xlsx"
+ },
+ "warnings": []
+}
