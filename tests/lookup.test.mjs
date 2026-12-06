@@ -10,7 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   rateToUnits, unitsToPercent, parseZipInput, isMinnesotaZip, chooseDataset, lookup,
-  dataWarnings, quarterStart, todayCentral, formatZip,
+  dataWarnings, quarterStart, todayCentral, formatZip, displayName,
 } from "../lookup.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -128,4 +128,11 @@ test("dates in Central time", () => {
   assert.equal(quarterStart("2027-05-17"), "2027-04-01");
   // 2027-01-01 03:00 UTC is still Dec 31 in Minnesota
   assert.equal(todayCentral(new Date("2027-01-01T03:00:00Z")), "2026-12-31");
+});
+
+test("jurisdiction display names", () => {
+  assert.equal(displayName("Duluth Sales"), "Duluth");
+  assert.equal(displayName("Golden Valley Sales Tax"), "Golden Valley");
+  assert.equal(displayName("Hennepin County Transit Sales"), "Hennepin County Transit");
+  assert.equal(displayName("Metro Area Sales Tax For Housing"), "Metro Area Sales Tax For Housing");
 });

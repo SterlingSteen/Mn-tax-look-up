@@ -105,6 +105,12 @@ export function categorize(key, name) {
   return transit ? "Transit" : "Other";
 }
 
+/** "Duluth Sales" -> "Duluth", "Golden Valley Sales Tax" -> "Golden Valley".
+ *  Names where "Sales Tax" is mid-phrase (e.g. "Metro Area Sales Tax For Housing") are kept. */
+export function displayName(name) {
+  return String(name).replace(/\s+Sales(\s+Tax)?$/i, "").trim() || String(name);
+}
+
 const CATEGORY_ORDER = { State: 0, County: 1, City: 2, Transit: 3, Other: 4 };
 
 export function codeLabel(key) {
@@ -127,8 +133,8 @@ export function breakdown(ds, comboId, dateInt) {
     const units = rateUnitsOn(ds.rates, key, dateInt);
     if (key.startsWith("S:") && units !== null) missingState = false;
     if (!units) continue; // no tax (or 0%) for this jurisdiction on this date
-    const name = ds.names[key] || key;
-    parts.push({ key, name, category: categorize(key, name), units, percent: unitsToPercent(units), code: codeLabel(key) });
+    const raw = ds.names[key] || key;
+    parts.push({ key, name: displayName(raw), category: categorize(key, raw), units, percent: unitsToPercent(units), code: codeLabel(key) });
     total += units;
   }
   parts.sort((a, b) => CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category] || a.name.localeCompare(b.name));
