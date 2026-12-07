@@ -2,12 +2,12 @@
  "available": [
   "MNB2027Q1NOV20"
  ],
- "checkedAt": "2026-12-06T23:16:57+00:00",
+ "checkedAt": "2026-12-07T12:15:51+00:00",
  "datasets": [
   "2027Q1-NOV20"
  ],
  "error": null,
- "lastSuccessAt": "2026-12-06T23:16:57+00:00",
+ "lastSuccessAt": "2026-12-07T12:15:51+00:00",
  "ok": true,
  "sources": {
   "mnInfoPage": "https://www.revenue.state.mn.us/local-sales-tax-information",
